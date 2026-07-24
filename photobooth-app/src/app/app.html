@@ -1,0 +1,75 @@
+﻿<div class="app-shell">
+  <header class="topbar">
+    <div>
+      <p class="eyebrow">Webcam photobooth</p>
+      <h1>Capture 4 photos on a countdown</h1>
+    </div>
+
+    <div class="button-row">
+      <button class="primary" type="button" (click)="startCamera()">
+        Start camera
+      </button>
+      <button class="secondary" type="button" (click)="beginCaptureSequence()" [disabled]="status() === 'counting' || status() === 'idle'">
+        Start session
+      </button>
+      <button class="secondary" type="button" (click)="resetSession()" [disabled]="photos().length === 0">
+        Retake
+      </button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage-card">
+      <div class="camera-frame">
+        <video #videoPreview autoplay muted playsinline></video>
+
+        <div class="stage-overlay">
+          @if (status() === 'counting') {
+            <div class="countdown-badge">{{ countdown() }}</div>
+          }
+
+          @if (status() === 'ready') {
+            <div class="info-pill">Camera ready</div>
+          }
+
+          @if (status() === 'complete') {
+            <div class="info-pill complete">Strip ready</div>
+          }
+        </div>
+      </div>
+
+      <div class="helper-copy">
+        <p>
+          Hit Start camera, then Start session. A 3-second countdown will run four times and save the photos in the strip below.
+        </p>
+      </div>
+    </section>
+
+    <section class="strip-card">
+      <div class="strip-header">
+        <h2>Photo strip</h2>
+        <button class="primary" type="button" (click)="downloadStrip()" [disabled]="photos().length < 4">
+          Download strip
+        </button>
+      </div>
+
+      <div class="strip-grid">
+        @for (photo of photos(); track photo; let i = $index) {
+          <figure class="photo-tile">
+            <img [src]="photo" [alt]="'Captured photo ' + (i + 1)" />
+            <figcaption>
+              <span>Frame {{ i + 1 }}</span>
+              <button type="button" (click)="downloadPhoto(i)">Save image</button>
+            </figcaption>
+          </figure>
+        }
+
+        @if (photos().length < 4) {
+          <div class="placeholder-card">
+            <span>4 frames will appear here after the session finishes.</span>
+          </div>
+        }
+      </div>
+    </section>
+  </main>
+</div>
