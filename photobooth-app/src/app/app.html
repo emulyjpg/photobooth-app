@@ -1,11 +1,133 @@
 ﻿<div class="app-shell">
+  <main class="layout">
+    <section class="stage-card">
+      @if (status() !== 'finished' && !stripPreviewUrl()) {
+        <div class="info-pill-3">
+            ^ Look at the camera above! ^
+          </div>
+          <div class="strip-toggle">
+          <span>4 photos, 5 second timer each (it starts right away!)</span>
+        </div>
+        <div class="camera-frame">
+          <video #videoPreview autoplay muted playsinline></video>
+          <div class="stage-overlay">
+            @if (status() === 'idle') {
+              <button class="overlay-action" type="button" (click)="startCameraAndBegin()">
+                Click to begin session
+              </button>
+            }
+
+            @if (status() === 'ready') {
+              <button class="overlay-action" type="button" (click)="beginCaptureSequence()">
+                Start session
+              </button>
+            }
+
+            @if (status() === 'counting') {
+              <div class="countdown-badge">{{ countdown() }}</div>
+            }
+
+            @if (status() === 'complete') {
+              <button class="overlay-action" type="button" (click)="onContinue()">
+                Continue
+              </button>
+            }
+          </div>
+        </div>
+      }
+
+      @if (status() === 'finished') {
+        <div class="stage-toggle finished">
+          <div class="info-pill-3 complete">
+            Please come by the photo printer in a few minutes to pick up your photo strips. Digital copies are available at the link in the Partiful!
+          </div>
+          <button class="info-pill-3 action" type="button" (click)="startOver()">
+            Click to start over
+          </button>
+        </div>
+      }
+
+      <!-- <div class="helper-copy">
+        <p>
+          Hit Start camera, then Start session. A 3-second countdown will run four times and save the photos in the strip below.
+        </p>
+      </div> -->
+    </section>
+
+    <section class="strip-card">
+      <!-- <div class="strip-header">
+        <h2>Photo strip</h2>
+        <button class="primary" type="button" (click)="downloadStrip()" [disabled]="photos().length < 4">
+          Download strip
+        </button>
+      </div> -->
+
+      @if (stripPreviewUrl() && status() !== 'finished') {
+        <div class="strip-actions-row">
+          <button class="info-pill-3 action-2" type="button" (click)="resetSession()">
+            Retake photos
+          </button>
+        </div>
+        <div class="strip-toggle">
+          <span>Choose how many photo strips to print.</span>
+        </div>
+        <div class="strip-count">
+          <div class="strip-count-controls">
+            <button class="strip-volume-btn" type="button" (click)="decreaseVolume()" [disabled]="volumeValue() === 0">
+              ↓
+            </button>
+            <span>Photo strips: {{ volumeValue() }}</span>
+            <button class="strip-volume-btn" type="button" (click)="increaseVolume()" [disabled]="volumeValue() === 6">
+              ↑
+            </button>
+          </div>
+          <p class="strip-copy">
+            @if (volumeValue() == 0) {
+              (only digital copy)
+            }
+            @if (volumeValue() > 0) {
+              + digital copy
+            }
+          </p>
+        </div>
+        <div class="strip-preview">
+          <img [src]="stripPreviewUrl()" alt="Photo strip preview" />
+          <img src="/payment.png" alt="Payment" />
+        </div>
+        <button class="info-pill-2 strip-action" type="button" (click)="onContinue()">
+          Click here when finished paying
+        </button>
+      }
+      <!-- @if (!stripPreviewUrl()) {
+      <div class="strip-grid">
+        @for (photo of photos(); track photo; let i = $index) {
+          <figure class="photo-tile">
+            <img [src]="photo" [alt]="'Captured photo ' + (i + 1)" />
+          </figure>
+        }
+      </div>
+      } -->
+      
+    </section>
+  </main>
   <header class="topbar">
-    <div>
+    <!-- <div>
       <p class="eyebrow">Webcam photobooth</p>
       <h1>Capture 4 photos on a countdown</h1>
-    </div>
+    </div> -->
 
     <div class="button-row">
+      <div class="camera-select">
+        <select type="button" (change)="onCameraChange($event)">
+          @for (cam of cameras(); track cam.id; let i = $index) {
+            <option value="{{ cam.id }}">{{ cam.label }}</option>
+          }
+        </select>
+        <button class="secondary" type="button" (click)="updateCameraList()">Refresh cameras</button>
+        @if (getSelectedCameraLabel()) {
+          <div class="current-camera">Using: {{ getSelectedCameraLabel() }}</div>
+        }
+      </div>
       <button class="primary" type="button" (click)="startCamera()">
         Start camera
       </button>
@@ -17,59 +139,4 @@
       </button>
     </div>
   </header>
-
-  <main class="layout">
-    <section class="stage-card">
-      <div class="camera-frame">
-        <video #videoPreview autoplay muted playsinline></video>
-
-        <div class="stage-overlay">
-          @if (status() === 'counting') {
-            <div class="countdown-badge">{{ countdown() }}</div>
-          }
-
-          @if (status() === 'ready') {
-            <div class="info-pill">Camera ready</div>
-          }
-
-          @if (status() === 'complete') {
-            <div class="info-pill complete">Strip ready</div>
-          }
-        </div>
-      </div>
-
-      <div class="helper-copy">
-        <p>
-          Hit Start camera, then Start session. A 3-second countdown will run four times and save the photos in the strip below.
-        </p>
-      </div>
-    </section>
-
-    <section class="strip-card">
-      <div class="strip-header">
-        <h2>Photo strip</h2>
-        <button class="primary" type="button" (click)="downloadStrip()" [disabled]="photos().length < 4">
-          Download strip
-        </button>
-      </div>
-
-      <div class="strip-grid">
-        @for (photo of photos(); track photo; let i = $index) {
-          <figure class="photo-tile">
-            <img [src]="photo" [alt]="'Captured photo ' + (i + 1)" />
-            <figcaption>
-              <span>Frame {{ i + 1 }}</span>
-              <button type="button" (click)="downloadPhoto(i)">Save image</button>
-            </figcaption>
-          </figure>
-        }
-
-        @if (photos().length < 4) {
-          <div class="placeholder-card">
-            <span>4 frames will appear here after the session finishes.</span>
-          </div>
-        }
-      </div>
-    </section>
-  </main>
 </div>

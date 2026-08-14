@@ -1,6 +1,6 @@
-﻿import { Component, ElementRef, signal, viewChild } from '@angular/core';
+﻿import { Component, ElementRef, HostListener, signal, viewChild, OnInit } from '@angular/core';
 
-type AppStatus = 'idle' | 'ready' | 'counting' | 'complete';
+type AppStatus = 'idle' | 'ready' | 'counting' | 'complete' | 'finished';
 
 @Component({
   selector: 'app-root',
@@ -8,19 +8,26 @@ type AppStatus = 'idle' | 'ready' | 'counting' | 'complete';
   templateUrl: './app.html',
   styleUrl: './app.css',
 })
-export class App {
+export class App implements OnInit {
   protected readonly title = signal('photobooth-app');
   protected readonly status = signal<AppStatus>('idle');
   protected readonly countdown = signal<number | null>(null);
   protected readonly photos = signal<string[]>([]);
   protected readonly isCapturing = signal(false);
+  protected readonly cameras = signal<{ id: string; label: string }[]>([]);
+  protected readonly selectedCameraId = signal<string | null>(null);
+  protected readonly stripPreviewUrl = signal<string | null>(null);
+  protected readonly volumeValue = signal<number>(0);
 
   private readonly videoPreview = viewChild.required<ElementRef<HTMLVideoElement>>('videoPreview');
   private stream: MediaStream | null = null;
   private captureIndex = 0;
   private countdownTimer: ReturnType<typeof setInterval> | null = null;
+  private readonly countdownAudio = new Audio('/timersound.mp3');
+  private readonly captureAudio = new Audio('/startsound.mp3');
 
-  async startCamera(): Promise<void> {
+
+  async startCamera(deviceId?: string | null): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) {
       this.status.set('idle');
       return;
@@ -31,12 +38,19 @@ export class App {
     const video = this.videoPreview().nativeElement;
 
     try {
+      const videoConstraints: any = {
+        width: { ideal: 1280 },
+        height: { ideal: 720 },
+      };
+
+      if (deviceId) {
+        videoConstraints.deviceId = { exact: deviceId };
+      } else {
+        videoConstraints.facingMode = 'user';
+      }
+
       this.stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode: 'user',
-          width: { ideal: 1280 },
-          height: { ideal: 720 },
-        },
+        video: videoConstraints,
         audio: false,
       });
 
@@ -48,15 +62,128 @@ export class App {
     }
   }
 
+  async startCameraAndBegin(): Promise<void> {
+    await this.startCamera(this.selectedCameraId());
+    if (this.status() === 'ready') {
+      await this.beginCaptureSequence();
+    }
+  }
+
+  onContinue(): void {
+    if (this.stripPreviewUrl()) {
+      void this.downloadStrip();
+    } else {
+      void this.showStripPreview();
+    }
+  }
+
+  async updateCameraList(): Promise<void> {
+    if (!navigator.mediaDevices?.enumerateDevices) {
+      this.cameras.set([]);
+      this.selectedCameraId.set(null);
+      return;
+    }
+
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const videoDevices = devices.filter((d) => d.kind === 'videoinput');
+
+      const mapped = videoDevices.map((d, i) => ({ id: d.deviceId, label: d.label || `Camera ${i + 1}` }));
+      this.cameras.set(mapped);
+
+      // Preserve current selection if still available, otherwise pick first
+      const current = this.selectedCameraId();
+      const found = mapped.find((m) => m.id === current);
+      if (found) {
+        this.selectedCameraId.set(found.id);
+      } else if (mapped.length > 0) {
+        this.selectedCameraId.set(mapped[0].id);
+      } else {
+        this.selectedCameraId.set(null);
+      }
+    } catch {
+      this.cameras.set([]);
+      this.selectedCameraId.set(null);
+    }
+  }
+
+  ngOnInit(): void {
+    void this.updateCameraList();
+  }
+
+  getSelectedCameraLabel(): string | null {
+    const id = this.selectedCameraId();
+    if (!id) return null;
+    const cam = this.cameras().find((c) => c.id === id);
+    return cam?.label ?? null;
+  }
+
+  onCameraChange(event: Event): void {
+    const target = event.target as HTMLSelectElement | null;
+    const value = target?.value ?? null;
+    if (value) {
+      this.selectedCameraId.set(value);
+      void this.startCamera(value);
+    } else {
+      this.selectedCameraId.set(null);
+    }
+  }
+
+  onVolumeInput(event: Event): void {
+    const target = event.target as HTMLInputElement | null;
+    const value = Number(target?.value ?? 0);
+    this.volumeValue.set(value);
+  }
+
+  decreaseVolume(): void {
+    this.volumeValue.update((current) => Math.max(0, current - 2));
+  }
+
+  increaseVolume(): void {
+    this.volumeValue.update((current) => Math.min(6, current + 2));
+  }
+
   async beginCaptureSequence(): Promise<void> {
     if (this.status() === 'counting' || this.status() === 'complete') {
       return;
     }
 
     this.photos.set([]);
+    this.stripPreviewUrl.set(null);
+    this.volumeValue.set(0);
     this.captureIndex = 0;
     this.status.set('counting');
     this.runNextShot();
+  }
+
+  @HostListener('document:keydown.enter', ['$event'])
+  onEnterPress(event: Event): void {
+    const keyboardEvent = event as KeyboardEvent;
+    if (this.status() === 'ready') {
+      keyboardEvent.preventDefault();
+      void this.beginCaptureSequence();
+    } else if (this.status() === 'complete') {
+      keyboardEvent.preventDefault();
+      if (this.stripPreviewUrl()) {
+        void this.downloadStrip();
+      } else {
+        void this.showStripPreview();
+      }
+    } else if (this.status() === 'finished') {
+      keyboardEvent.preventDefault();
+      void this.startOver();
+    }
+  }
+
+  @HostListener('document:keydown', ['$event'])
+  onDocumentKeydown(event: KeyboardEvent): void {
+    if (event.key === 'ArrowLeft') {
+      this.decreaseVolume();
+      event.preventDefault();
+    } else if (event.key === 'ArrowRight') {
+      this.increaseVolume();
+      event.preventDefault();
+    }
   }
 
   private runNextShot(): void {
@@ -70,8 +197,9 @@ export class App {
       return;
     }
 
-    this.countdown.set(3);
+    this.countdown.set(5);
     this.isCapturing.set(true);
+    void this.playCountdownSound();
 
     this.countdownTimer = setInterval(() => {
       const current = this.countdown() ?? 0;
@@ -81,7 +209,6 @@ export class App {
           clearInterval(this.countdownTimer);
           this.countdownTimer = null;
         }
-
         void this.takePhoto().then(() => {
           this.captureIndex += 1;
           this.countdown.set(null);
@@ -98,10 +225,13 @@ export class App {
       }
 
       this.countdown.set(current - 1);
+      void this.playCountdownSound();
     }, 1000);
   }
 
   private async takePhoto(): Promise<void> {
+    void this.playCaptureSound();
+
     const video = this.videoPreview().nativeElement;
     const canvas = document.createElement('canvas');
     canvas.width = video.videoWidth || 640;
@@ -118,17 +248,41 @@ export class App {
     this.photos.update((current) => [...current, dataUrl]);
   }
 
+  private async playCountdownSound(): Promise<void> {
+    this.countdownAudio.currentTime = 0;
+    try {
+      await this.countdownAudio.play();
+    } catch {
+      // ignore autoplay restrictions
+    }
+  }
+
+  private async playCaptureSound(): Promise<void> {
+    this.captureAudio.currentTime = 0;
+    try {
+      await this.captureAudio.play();
+    } catch {
+      // ignore autoplay restrictions
+    }
+  }
+
   resetSession(): void {
     if (this.countdownTimer) {
       clearInterval(this.countdownTimer);
       this.countdownTimer = null;
     }
-
     this.captureIndex = 0;
     this.countdown.set(null);
     this.photos.set([]);
     this.isCapturing.set(false);
-    this.status.set('ready');
+    this.stripPreviewUrl.set(null);
+    this.volumeValue.set(0);
+    this.stopCameraStream();
+    this.status.set('idle');
+  }
+
+  async startOver(): Promise<void> {
+    this.resetSession();
   }
 
   downloadPhoto(index: number): void {
@@ -143,56 +297,90 @@ export class App {
     link.click();
   }
 
-  downloadStrip(): void {
+  async downloadStrip(): Promise<void> {
     const photos = this.photos();
     if (photos.length < 4) {
       return;
     }
 
-    void this.renderStrip(photos);
-  }
-
-  private async renderStrip(photos: string[]): Promise<void> {
-    const canvas = document.createElement('canvas');
-    canvas.width = 1600;
-    canvas.height = 1200;
-
-    const context = canvas.getContext('2d');
-    if (!context) {
+    const dataUrl = this.stripPreviewUrl() ?? await this.renderStrip(photos);
+    if (!dataUrl) {
       return;
     }
 
-    context.fillStyle = '#fdf7ef';
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    const link = document.createElement('a');
+    link.href = dataUrl;
+    link.download = this.volumeValue() + '_' + new Date().toISOString().slice(0, 19).replace(/:/g, '-') + '.png';
+    link.click();
+    this.status.set('finished');
+  }
 
-    context.strokeStyle = '#d4c4ae';
-    context.lineWidth = 12;
-    context.strokeRect(22, 22, canvas.width - 44, canvas.height - 44);
+  async showStripPreview(): Promise<void> {
+    const photos = this.photos();
+    if (photos.length < 4) {
+      return;
+    }
 
-    const slots = [
-      [40, 40, 720, 500],
-      [800, 40, 720, 500],
-      [40, 580, 720, 500],
-      [800, 580, 720, 500],
-    ];
+    const dataUrl = await this.renderStrip(photos);
+    if (dataUrl) {
+      this.stripPreviewUrl.set(dataUrl);
+    }
+  }
 
+  private async renderStrip(photos: string[]): Promise<string | null> {
+    const template = await this.loadImage('/photostriptemplate.png');
     const images = await Promise.all(
       photos.map((photo) => this.loadImage(photo))
     );
 
+    const canvas = document.createElement('canvas');
+    canvas.width = template.width;
+    canvas.height = template.height;
+
+    const context = canvas.getContext('2d');
+    if (!context) {
+      return null;
+    }
+
+    const slots = [
+      { x: 48, y: 57, width: 410, height: 300 },
+      { x: 48, y: 377, width: 410, height: 300 },
+      { x: 48, y: 699, width: 410, height: 300 },
+      { x: 48, y: 1020, width: 410, height: 300 },
+    ];
+
     slots.forEach((slot, index) => {
-      const [x, y, width, height] = slot;
       const image = images[index];
-      context.drawImage(image, 0, 0, image.width, image.height, x, y, width, height);
-      context.fillStyle = '#2f2a2a';
-      context.font = '600 28px Arial';
-      context.fillText(`Frame ${index + 1}`, x + 18, y + 26);
+      const { x, y, width, height } = slot;
+
+      const scale = Math.max(width / image.width, height / image.height);
+      const drawWidth = image.width * scale;
+      const drawHeight = image.height * scale;
+      const offsetX = x + (width - drawWidth) / 2;
+      const offsetY = y + (height - drawHeight) / 2;
+
+      context.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
     });
 
-    const link = document.createElement('a');
-    link.href = canvas.toDataURL('image/png');
-    link.download = 'photobooth-strip-underlay.png';
-    link.click();
+    //once more for the second strip
+    
+    slots.forEach((slot, index) => {
+      const image = images[index];
+      const { x, y, width, height } = slot;
+
+      const scale = Math.max(width / image.width, height / image.height);
+      const drawWidth = image.width * scale;
+      const drawHeight = image.height * scale;
+      const stripoffset = x + 495;
+      const offsetX = stripoffset + (width - drawWidth) / 2;
+      const offsetY = y + (height - drawHeight) / 2;
+
+      context.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
+    });
+
+    context.drawImage(template, 0, 0, canvas.width, canvas.height);
+
+    return canvas.toDataURL('image/png');
   }
 
   private loadImage(source: string): Promise<HTMLImageElement> {
