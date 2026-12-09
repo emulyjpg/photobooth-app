@@ -1,6 +1,47 @@
-﻿import { Component, ElementRef, HostListener, signal, viewChild, OnInit } from '@angular/core';
+import { Component, ElementRef, HostListener, signal, viewChild, OnInit, computed } from '@angular/core';
 
 type AppStatus = 'idle' | 'ready' | 'counting' | 'complete' | 'finished';
+type TemplateId = 'photostrip' | 'friendsmas';
+
+interface TemplateSlot {
+  photoIndex: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+interface TemplateConfig {
+  image: string;
+  photoCount: number;
+  slots: TemplateSlot[];
+}
+
+const TEMPLATES: Record<TemplateId, TemplateConfig> = {
+  photostrip: {
+    image: '/photostriptemplate.png',
+    photoCount: 4,
+    slots: [
+      { photoIndex: 0, x: 48, y: 57, width: 410, height: 300 },
+      { photoIndex: 1, x: 48, y: 377, width: 410, height: 300 },
+      { photoIndex: 2, x: 48, y: 699, width: 410, height: 300 },
+      { photoIndex: 3, x: 48, y: 1020, width: 410, height: 300 },
+      { photoIndex: 0, x: 543, y: 57, width: 410, height: 300 },
+      { photoIndex: 1, x: 543, y: 377, width: 410, height: 300 },
+      { photoIndex: 2, x: 543, y: 699, width: 410, height: 300 },
+      { photoIndex: 3, x: 543, y: 1020, width: 410, height: 300 },
+    ],
+  },
+  friendsmas: {
+    image: '/Friendsmas.png',
+    photoCount: 3,
+    slots: [
+      { photoIndex: 0, x: 74, y: 42, width: 635, height: 441 },
+      { photoIndex: 1, x: 771, y: 42, width: 635, height: 441 },
+      { photoIndex: 2, x: 74, y: 517, width: 635, height: 441 },
+    ],
+  },
+};
 
 @Component({
   selector: 'app-root',
@@ -11,12 +52,14 @@ type AppStatus = 'idle' | 'ready' | 'counting' | 'complete' | 'finished';
 export class App implements OnInit {
   protected readonly title = signal('photobooth-app');
   protected readonly status = signal<AppStatus>('idle');
+  protected readonly selectedTemplate = signal<TemplateId>('friendsmas');
+  protected readonly captureCount = computed(() => TEMPLATES[this.selectedTemplate()].photoCount);
   protected readonly countdown = signal<number | null>(null);
   protected readonly photos = signal<string[]>([]);
   protected readonly isCapturing = signal(false);
   protected readonly cameras = signal<{ id: string; label: string }[]>([]);
   protected readonly selectedCameraId = signal<string | null>(null);
-  protected readonly stripPreviewUrl = signal<string | null>(null);
+  protected readonly templatePreviewUrl = signal<string | null>(null);
   protected readonly volumeValue = signal<number>(0);
 
   private readonly videoPreview = viewChild.required<ElementRef<HTMLVideoElement>>('videoPreview');
@@ -70,11 +113,19 @@ export class App implements OnInit {
   }
 
   onContinue(): void {
-    if (this.stripPreviewUrl()) {
-      void this.downloadStrip();
+    if (this.templatePreviewUrl()) {
+      void this.downloadTemplate();
     } else {
-      void this.showStripPreview();
+      void this.showTemplatePreview();
     }
+  }
+
+  selectTemplate(template: TemplateId): void {
+    if (this.status() !== 'idle' && this.status() !== 'ready') {
+      return;
+    }
+
+    this.selectedTemplate.set(template);
   }
 
   async updateCameraList(): Promise<void> {
@@ -149,7 +200,7 @@ export class App implements OnInit {
     }
 
     this.photos.set([]);
-    this.stripPreviewUrl.set(null);
+    this.templatePreviewUrl.set(null);
     this.volumeValue.set(0);
     this.captureIndex = 0;
     this.status.set('counting');
@@ -164,10 +215,10 @@ export class App implements OnInit {
       void this.beginCaptureSequence();
     } else if (this.status() === 'complete') {
       keyboardEvent.preventDefault();
-      if (this.stripPreviewUrl()) {
-        void this.downloadStrip();
+      if (this.templatePreviewUrl()) {
+        void this.downloadTemplate();
       } else {
-        void this.showStripPreview();
+        void this.showTemplatePreview();
       }
     } else if (this.status() === 'finished') {
       keyboardEvent.preventDefault();
@@ -191,7 +242,7 @@ export class App implements OnInit {
       clearInterval(this.countdownTimer);
     }
 
-    if (this.captureIndex >= 4) {
+    if (this.captureIndex >= this.captureCount()) {
       this.status.set('complete');
       this.isCapturing.set(false);
       return;
@@ -214,7 +265,7 @@ export class App implements OnInit {
           this.countdown.set(null);
           this.isCapturing.set(false);
 
-          if (this.captureIndex < 4) {
+          if (this.captureIndex < this.captureCount()) {
             window.setTimeout(() => this.runNextShot(), 400);
           } else {
             this.status.set('complete');
@@ -275,10 +326,15 @@ export class App implements OnInit {
     this.countdown.set(null);
     this.photos.set([]);
     this.isCapturing.set(false);
-    this.stripPreviewUrl.set(null);
+    this.templatePreviewUrl.set(null);
     this.volumeValue.set(0);
-    this.stopCameraStream();
-    this.status.set('idle');
+    const cameraIsActive = this.stream?.getVideoTracks().some((track) => track.readyState === 'live') ?? false;
+    if (cameraIsActive) {
+      this.status.set('ready');
+    } else {
+      this.stopCameraStream();
+      this.status.set('idle');
+    }
   }
 
   async startOver(): Promise<void> {
@@ -297,13 +353,13 @@ export class App implements OnInit {
     link.click();
   }
 
-  async downloadStrip(): Promise<void> {
+  async downloadTemplate(): Promise<void> {
     const photos = this.photos();
-    if (photos.length < 4) {
+    if (photos.length < this.captureCount()) {
       return;
     }
 
-    const dataUrl = this.stripPreviewUrl() ?? await this.renderStrip(photos);
+    const dataUrl = this.templatePreviewUrl() ?? await this.renderTemplate(photos);
     if (!dataUrl) {
       return;
     }
@@ -315,22 +371,23 @@ export class App implements OnInit {
     this.status.set('finished');
   }
 
-  async showStripPreview(): Promise<void> {
+  async showTemplatePreview(): Promise<void> {
     const photos = this.photos();
-    if (photos.length < 4) {
+    if (photos.length < this.captureCount()) {
       return;
     }
 
-    const dataUrl = await this.renderStrip(photos);
+    const dataUrl = await this.renderTemplate(photos);
     if (dataUrl) {
-      this.stripPreviewUrl.set(dataUrl);
+      this.templatePreviewUrl.set(dataUrl);
     }
   }
 
-  private async renderStrip(photos: string[]): Promise<string | null> {
-    const template = await this.loadImage('/photostriptemplate.png');
+  private async renderTemplate(photos: string[]): Promise<string | null> {
+    const config = TEMPLATES[this.selectedTemplate()];
+    const template = await this.loadImage(config.image);
     const images = await Promise.all(
-      photos.map((photo) => this.loadImage(photo))
+      photos.slice(0, config.photoCount).map((photo) => this.loadImage(photo))
     );
 
     const canvas = document.createElement('canvas');
@@ -342,40 +399,21 @@ export class App implements OnInit {
       return null;
     }
 
-    const slots = [
-      { x: 48, y: 57, width: 410, height: 300 },
-      { x: 48, y: 377, width: 410, height: 300 },
-      { x: 48, y: 699, width: 410, height: 300 },
-      { x: 48, y: 1020, width: 410, height: 300 },
-    ];
-
-    slots.forEach((slot, index) => {
-      const image = images[index];
+    config.slots.forEach((slot) => {
+      const image = images[slot.photoIndex];
       const { x, y, width, height } = slot;
-
       const scale = Math.max(width / image.width, height / image.height);
-      const drawWidth = image.width * scale;
-      const drawHeight = image.height * scale;
-      const offsetX = x + (width - drawWidth) / 2;
-      const offsetY = y + (height - drawHeight) / 2;
+      const sourceWidth = width / scale;
+      const sourceHeight = height / scale;
+      const sourceX = (image.width - sourceWidth) / 2;
+      const sourceY = (image.height - sourceHeight) / 2;
 
-      context.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
-    });
-
-    //once more for the second strip
-    
-    slots.forEach((slot, index) => {
-      const image = images[index];
-      const { x, y, width, height } = slot;
-
-      const scale = Math.max(width / image.width, height / image.height);
-      const drawWidth = image.width * scale;
-      const drawHeight = image.height * scale;
-      const stripoffset = x + 495;
-      const offsetX = stripoffset + (width - drawWidth) / 2;
-      const offsetY = y + (height - drawHeight) / 2;
-
-      context.drawImage(image, offsetX, offsetY, drawWidth, drawHeight);
+      context.save();
+      context.beginPath();
+      context.rect(x, y, width, height);
+      context.clip();
+      context.drawImage(image, sourceX, sourceY, sourceWidth, sourceHeight, x, y, width, height);
+      context.restore();
     });
 
     context.drawImage(template, 0, 0, canvas.width, canvas.height);

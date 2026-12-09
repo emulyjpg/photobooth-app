@@ -1,14 +1,38 @@
 ﻿<div class="app-shell">
   <main class="layout">
     <section class="stage-card">
-      @if (status() !== 'finished' && !stripPreviewUrl()) {
+      @if (status() !== 'finished' && !templatePreviewUrl()) {
+        <div class="template-picker" role="group" aria-label="Choose a photo layout">
+          <button
+            class="template-choice"
+            [class.selected]="selectedTemplate() === 'photostrip'"
+            type="button"
+            [attr.aria-pressed]="selectedTemplate() === 'photostrip'"
+            [disabled]="status() !== 'idle' && status() !== 'ready'"
+            (click)="selectTemplate('photostrip')"
+          >
+            Photo strip <span>4 photos · two copies</span>
+          </button>
+          <button
+            class="template-choice"
+            [class.selected]="selectedTemplate() === 'friendsmas'"
+            type="button"
+            [attr.aria-pressed]="selectedTemplate() === 'friendsmas'"
+            [disabled]="status() !== 'idle' && status() !== 'ready'"
+            (click)="selectTemplate('friendsmas')"
+          >
+            Friendsmas <span>3 photos · one design</span>
+          </button>
+        </div>
         <div class="info-pill-3">
             ^ Look at the camera above! ^
           </div>
           <div class="strip-toggle">
-          <span>4 photos, 5 second timer each (it starts right away!)</span>
+          <span>{{ captureCount() }} photos, 5 second timer each (it starts right away!)</span>
         </div>
-        <div class="camera-frame">
+      }
+
+      <div class="camera-frame" [hidden]="status() === 'finished' || !!templatePreviewUrl()">
           <video #videoPreview autoplay muted playsinline></video>
           <div class="stage-overlay">
             @if (status() === 'idle') {
@@ -32,14 +56,13 @@
                 Continue
               </button>
             }
-          </div>
         </div>
-      }
+      </div>
 
       @if (status() === 'finished') {
         <div class="stage-toggle finished">
           <div class="info-pill-3 complete">
-            Please come by the photo printer in a few minutes to pick up your photo strips. Digital copies are available at the link in the Partiful!
+            Please come by the photo printer in a few minutes to pick up your {{ selectedTemplate() === 'friendsmas' ? 'Friendsmas photo' : 'photo strips' }}. Digital copies are available at the link in the Partiful!
           </div>
           <button class="info-pill-3 action" type="button" (click)="startOver()">
             Click to start over
@@ -57,26 +80,26 @@
     <section class="strip-card">
       <!-- <div class="strip-header">
         <h2>Photo strip</h2>
-        <button class="primary" type="button" (click)="downloadStrip()" [disabled]="photos().length < 4">
+        <button class="primary" type="button" (click)="downloadTemplate()" [disabled]="photos().length < captureCount()">
           Download strip
         </button>
       </div> -->
 
-      @if (stripPreviewUrl() && status() !== 'finished') {
+      @if (templatePreviewUrl() && status() !== 'finished') {
         <div class="strip-actions-row">
           <button class="info-pill-3 action-2" type="button" (click)="resetSession()">
             Retake photos
           </button>
         </div>
-        <div class="strip-toggle">
-          <span>Choose how many photo strips to print.</span>
+        <!-- <div class="strip-toggle">
+          <span>Choose how many {{ selectedTemplate() === 'friendsmas' ? 'copies' : 'photo strips' }} to print.</span>
         </div>
         <div class="strip-count">
           <div class="strip-count-controls">
             <button class="strip-volume-btn" type="button" (click)="decreaseVolume()" [disabled]="volumeValue() === 0">
               ↓
             </button>
-            <span>Photo strips: {{ volumeValue() }}</span>
+            <span>{{ selectedTemplate() === 'friendsmas' ? 'Copies' : 'Photo strips' }}: {{ volumeValue() }}</span>
             <button class="strip-volume-btn" type="button" (click)="increaseVolume()" [disabled]="volumeValue() === 6">
               ↑
             </button>
@@ -89,16 +112,16 @@
               + digital copy
             }
           </p>
-        </div>
+        </div> -->
         <div class="strip-preview">
-          <img [src]="stripPreviewUrl()" alt="Photo strip preview" />
+          <img [src]="templatePreviewUrl()" [alt]="selectedTemplate() === 'friendsmas' ? 'Friendsmas photo preview' : 'Photo strip preview'" />
           <!-- <img src="/payment.png" alt="Payment" /> -->
         </div>
         <button class="info-pill-2 strip-action" type="button" (click)="onContinue()">
           Click here when finished
         </button>
       }
-      <!-- @if (!stripPreviewUrl()) {
+      <!-- @if (!templatePreviewUrl()) {
       <div class="strip-grid">
         @for (photo of photos(); track photo; let i = $index) {
           <figure class="photo-tile">
