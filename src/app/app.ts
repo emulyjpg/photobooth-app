@@ -52,7 +52,7 @@ const TEMPLATES: Record<TemplateId, TemplateConfig> = {
 export class App implements OnInit {
   protected readonly title = signal('photobooth-app');
   protected readonly status = signal<AppStatus>('idle');
-  protected readonly selectedTemplate = signal<TemplateId>('friendsmas');
+  protected readonly selectedTemplate = signal<TemplateId>('photostrip');
   protected readonly captureCount = computed(() => TEMPLATES[this.selectedTemplate()].photoCount);
   protected readonly countdown = signal<number | null>(null);
   protected readonly photos = signal<string[]>([]);
